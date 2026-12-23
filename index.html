@@ -1,0 +1,849 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Specimen — photograph a material, keep the shader</title>
+<meta name="description" content="Photograph rust, peeling paint, condensation or cracked concrete. Specimen extracts the palette and grain into an editable, infinitely scalable procedural shader.">
+<style>
+  :root {
+    --bg: #100f0d;
+    --panel: #171511;
+    --panel-2: #1d1a15;
+    --line: #2e2a22;
+    --ink: #ece5d8;
+    --dim: #9a917f;
+    --faint: #6b6455;
+    --rust: #c75b39;
+    --ochre: #d29a4a;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+    --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --serif: Georgia, "Times New Roman", serif;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body {
+    margin: 0;
+    color: var(--ink);
+    font-family: var(--sans);
+    background:
+      linear-gradient(rgba(236,229,216,.028) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(236,229,216,.028) 1px, transparent 1px),
+      var(--bg);
+    background-size: 44px 44px;
+  }
+  ::selection { background: var(--rust); color: #fff; }
+
+  header {
+    display: flex; align-items: flex-end; justify-content: space-between;
+    gap: 24px; padding: 30px 34px 22px; border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+  .overline {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .22em;
+    text-transform: uppercase; color: var(--rust); margin: 0 0 6px;
+  }
+  h1 {
+    margin: 0; font-size: clamp(42px, 6vw, 68px); line-height: .95;
+    font-weight: 600; letter-spacing: -.02em;
+  }
+  h1 em { font-family: var(--serif); font-style: italic; font-weight: 400; color: var(--ochre); }
+  .lede { margin: 12px 0 0; max-width: 560px; color: var(--dim); font-size: 15px; line-height: 1.55; }
+  .lede strong { color: var(--ink); font-weight: 600; }
+  .head-meta {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .14em;
+    text-transform: uppercase; color: var(--faint); text-align: right; line-height: 2;
+  }
+  .head-meta b { color: var(--dim); font-weight: 400; }
+
+  main {
+    display: grid; gap: 14px; padding: 14px;
+    grid-template-columns: 318px minmax(0, 1fr) 296px;
+    align-items: start; max-width: 1680px; margin: 0 auto;
+  }
+  .panel { background: var(--panel); border: 1px solid var(--line); }
+  .panel + .panel { margin-top: 14px; }
+  .panel-head {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+    padding: 12px 16px; border-bottom: 1px solid var(--line);
+    font-family: var(--mono); font-size: 11px; letter-spacing: .18em; text-transform: uppercase;
+  }
+  .panel-head .no { color: var(--rust); }
+  .panel-head .hint { color: var(--faint); letter-spacing: .06em; text-transform: none; text-align: right; }
+  .panel-body { padding: 16px; }
+
+  /* source */
+  .drop { position: relative; border: 1px solid var(--line); background: #0b0a09; }
+  .drop.dragging { outline: 2px dashed var(--rust); outline-offset: -8px; }
+  #sourceCanvas { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+  .drop-tag {
+    position: absolute; left: 10px; bottom: 10px; padding: 4px 8px;
+    background: rgba(11,10,9,.82); border: 1px solid var(--line);
+    font-family: var(--mono); font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--dim);
+  }
+  .specimen-name { font-family: var(--serif); font-style: italic; font-size: 20px; margin: 14px 0 2px; }
+  .specimen-sub { font-family: var(--mono); font-size: 11px; color: var(--faint); letter-spacing: .08em; margin: 0 0 14px; }
+  .sample-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  button {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase;
+    background: transparent; color: var(--ink); border: 1px solid var(--line);
+    padding: 9px 13px; cursor: pointer; transition: border-color .15s, background .15s, color .15s;
+  }
+  button:hover { border-color: var(--rust); color: #fff; }
+  button.active { background: var(--rust); border-color: var(--rust); color: #fff; }
+  button.primary { background: var(--rust); border-color: var(--rust); color: #fff; width: 100%; padding: 13px; font-size: 12px; }
+  button.primary:hover { background: #d96a45; }
+  .upload-btn { width: 100%; margin-top: 8px; border-style: dashed; color: var(--dim); }
+  .upload-btn:hover { color: #fff; }
+
+  /* palette + stats */
+  .swatches { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .swatch { border: 1px solid var(--line); background: none; padding: 0; text-align: left; }
+  .swatch .chip { display: block; height: 52px; }
+  .swatch .hex {
+    display: block; padding: 5px 6px 1px; font-family: var(--mono);
+    font-size: 10px; letter-spacing: .04em; color: var(--ink); text-transform: uppercase;
+  }
+  .swatch .weight { display: block; padding: 0 6px 6px; font-family: var(--mono); font-size: 10px; color: var(--faint); }
+  .stats { margin-top: 16px; font-family: var(--mono); font-size: 12px; }
+  .stat { display: flex; align-items: baseline; gap: 8px; padding: 5px 0; }
+  .stat .k { color: var(--dim); letter-spacing: .1em; text-transform: uppercase; font-size: 11px; }
+  .stat .dots { flex: 1; border-bottom: 1px dotted var(--line); transform: translateY(-3px); }
+  .stat .v { color: var(--ink); }
+  .bar { height: 3px; background: var(--panel-2); margin: 2px 0 8px; }
+  .bar i { display: block; height: 100%; background: var(--ochre); transition: width .3s; }
+
+  /* preview */
+  .preview-wrap { position: relative; background: #0b0a09; }
+  #preview {
+    display: block; width: 100%; height: min(68vh, 760px); min-height: 380px;
+    cursor: grab; touch-action: none;
+  }
+  #preview:active { cursor: grabbing; }
+  .chip {
+    position: absolute; padding: 4px 8px; background: rgba(11,10,9,.82);
+    border: 1px solid var(--line); font-family: var(--mono); font-size: 10px;
+    letter-spacing: .14em; text-transform: uppercase; color: var(--dim); pointer-events: none;
+  }
+  .chip.live { top: 10px; left: 10px; }
+  .chip.live::before { content: "●"; color: var(--rust); margin-right: 6px; font-size: 8px; vertical-align: 1px; }
+  .chip.zoom { bottom: 10px; right: 10px; }
+  .chip.scale-note { bottom: 10px; left: 10px; }
+  .preview-foot {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    padding: 10px 16px; border-top: 1px solid var(--line); flex-wrap: wrap;
+  }
+  .preview-foot p { margin: 0; font-family: var(--mono); font-size: 11px; color: var(--faint); letter-spacing: .05em; }
+  .preview-foot .row { display: flex; gap: 8px; }
+
+  /* controls */
+  .control { margin-bottom: 20px; }
+  .control label {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-family: var(--mono); font-size: 11px; letter-spacing: .16em;
+    text-transform: uppercase; color: var(--dim); margin-bottom: 8px;
+  }
+  .control output { color: var(--ochre); letter-spacing: .04em; }
+  .control .note { font-size: 12px; color: var(--faint); margin: 6px 0 0; line-height: 1.45; }
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none; width: 100%; height: 22px;
+    background: transparent; cursor: pointer; margin: 0;
+  }
+  input[type="range"]::-webkit-slider-runnable-track { height: 2px; background: var(--line); }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 14px; height: 14px; margin-top: -6px;
+    background: var(--bg); border: 2px solid var(--rust); border-radius: 0;
+  }
+  input[type="range"]::-moz-range-track { height: 2px; background: var(--line); }
+  input[type="range"]::-moz-range-thumb {
+    width: 10px; height: 10px; background: var(--bg);
+    border: 2px solid var(--rust); border-radius: 0;
+  }
+  .btn-row { display: flex; gap: 8px; }
+  .btn-row button { flex: 1; }
+
+  /* export */
+  #exportPanel { display: none; }
+  #exportPanel.open { display: block; }
+  #glslText {
+    width: 100%; height: 280px; resize: vertical; padding: 14px;
+    background: #0b0a09; color: #d8cdb4; border: 1px solid var(--line);
+    font-family: var(--mono); font-size: 11.5px; line-height: 1.6;
+  }
+  #glslText:focus { outline: 1px solid var(--rust); }
+  .export-note { font-size: 12.5px; color: var(--dim); line-height: 1.55; margin: 12px 0 0; }
+  .export-note code { font-family: var(--mono); font-size: 11.5px; color: var(--ochre); }
+  #status {
+    min-height: 18px; margin: 12px 0 0; font-family: var(--mono);
+    font-size: 11px; letter-spacing: .06em; color: var(--ochre);
+  }
+
+  footer {
+    display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap;
+    padding: 20px 34px 34px; border-top: 1px solid var(--line);
+    font-family: var(--mono); font-size: 11px; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--faint);
+  }
+  footer b { color: var(--dim); font-weight: 400; }
+
+  @media (max-width: 1120px) {
+    main { grid-template-columns: 300px minmax(0, 1fr); }
+    .col-controls { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+    .col-controls .panel + .panel { margin-top: 0; }
+  }
+  @media (max-width: 720px) {
+    header, footer { padding-left: 18px; padding-right: 18px; }
+    main { grid-template-columns: 1fr; padding: 10px; }
+    .col-controls { grid-template-columns: 1fr; }
+    #preview { height: 52vh; min-height: 300px; }
+    .head-meta { text-align: left; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <p class="overline">Field kit for surfaces · Nº 01</p>
+    <h1>Specimen<em>.</em></h1>
+    <p class="lede">Photograph rust, peeling paint, condensation, photocopier grain,
+      cracked concrete, bleeding ink. Specimen pulls out the palette and grain and
+      rebuilds it as an <strong>editable procedural shader</strong> — infinitely scalable,
+      no texture file, nothing to tile by hand.</p>
+  </div>
+  <div class="head-meta">
+    Exports<br>
+    <b>GLSL · Three.js · PNG tile for Blender</b><br>
+    Runs entirely in your browser
+  </div>
+</header>
+
+<main>
+  <!-- source -->
+  <div class="col-source">
+    <section class="panel">
+      <div class="panel-head"><span><span class="no">01</span>&nbsp; Photograph</span><span class="hint">drop an image anywhere here</span></div>
+      <div class="panel-body">
+        <div class="drop" id="dropZone">
+          <canvas id="sourceCanvas" width="640" height="480"></canvas>
+          <span class="drop-tag" id="sourceTag">built-in specimen</span>
+        </div>
+        <p class="specimen-name" id="specimenName">Oxidised steel</p>
+        <p class="specimen-sub" id="specimenSub">SPECIMEN 01 — COLLECTED IN-CODE</p>
+        <div class="sample-row" role="group" aria-label="Built-in specimens">
+          <button type="button" data-sample="rust" class="active">Rust</button>
+          <button type="button" data-sample="concrete">Concrete</button>
+          <button type="button" data-sample="ink">Ink bleed</button>
+        </div>
+        <button type="button" class="upload-btn" id="uploadBtn">↑&nbsp; Use your own photograph</button>
+        <input type="file" id="fileInput" accept="image/*" hidden>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><span><span class="no">02</span>&nbsp; Extracted</span><span class="hint">click a swatch to copy</span></div>
+      <div class="panel-body">
+        <div class="swatches" id="swatches"></div>
+        <div class="stats">
+          <div class="stat"><span class="k">Contrast</span><span class="dots"></span><span class="v" id="statContrast">—</span></div>
+          <div class="bar"><i id="barContrast" style="width:0%"></i></div>
+          <div class="stat"><span class="k">Grain</span><span class="dots"></span><span class="v" id="statGrain">—</span></div>
+          <div class="bar"><i id="barGrain" style="width:0%"></i></div>
+          <div class="stat"><span class="k">Mean light</span><span class="dots"></span><span class="v" id="statMean">—</span></div>
+          <div class="stat"><span class="k">Roughness-ish</span><span class="dots"></span><span class="v" id="statRough">—</span></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- preview -->
+  <div class="col-preview">
+    <section class="panel">
+      <div class="panel-head">
+        <span><span class="no">03</span>&nbsp; Procedural material</span>
+        <span class="hint">drag to pan · scroll to zoom · it never runs out</span>
+      </div>
+      <div class="preview-wrap">
+        <canvas id="preview"></canvas>
+        <span class="chip live">Live shader</span>
+        <span class="chip scale-note">no pixels were harmed — there are none</span>
+        <span class="chip zoom" id="zoomReadout">×1.0</span>
+      </div>
+      <div class="preview-foot">
+        <p id="previewNote">The preview runs the exact fragment shader you export.</p>
+        <div class="row">
+          <button type="button" id="resetView">Reset view</button>
+          <button type="button" id="pngBtn">↓ PNG tile</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="exportPanel">
+      <div class="panel-head"><span><span class="no">05</span>&nbsp; Fragment shader</span><span class="hint">parameters baked in</span></div>
+      <div class="panel-body">
+        <textarea id="glslText" readonly spellcheck="false" aria-label="Exported GLSL fragment shader"></textarea>
+        <div class="btn-row" style="margin-top:12px">
+          <button type="button" id="copyBtn">Copy GLSL</button>
+          <button type="button" id="downloadBtn">↓ specimen.glsl</button>
+        </div>
+        <p class="export-note">Three.js: pass this as <code>fragmentShader</code> with a vertex shader that
+          sets <code>varying vec2 vUv</code>. Plain WebGL: same, and optionally set
+          <code>u_offset</code> / <code>u_aspect</code>. Blender: use the PNG tile as an image texture,
+          or bake at whatever resolution the shot needs — the shader has no native size.</p>
+      </div>
+    </section>
+  </div>
+
+  <!-- controls -->
+  <div class="col-controls">
+    <section class="panel">
+      <div class="panel-head"><span><span class="no">04</span>&nbsp; Tune it</span><span class="hint">sliders rewrite the shader</span></div>
+      <div class="panel-body">
+        <div class="control">
+          <label for="scale">Scale <output id="scaleOut">4.0</output></label>
+          <input type="range" id="scale" min="0.5" max="14" step="0.1" value="4">
+          <p class="note">Feature frequency. Low is a wall seen close, high is the same wall from across the street.</p>
+        </div>
+        <div class="control">
+          <label for="grain">Grain <output id="grainOut">35%</output></label>
+          <input type="range" id="grain" min="0" max="1" step="0.01" value="0.35">
+          <p class="note">Fine speckle, seeded from the photograph's own grain.</p>
+        </div>
+        <div class="control">
+          <label for="contrast">Contrast <output id="contrastOut">45%</output></label>
+          <input type="range" id="contrast" min="0" max="1" step="0.01" value="0.45">
+          <p class="note">How hard the dark pits and pale blooms pull apart.</p>
+        </div>
+        <div class="control">
+          <label for="mix">Palette mix <output id="mixOut">100%</output></label>
+          <input type="range" id="mix" min="0" max="1" step="0.01" value="1">
+          <p class="note">Full colour at the top; pull down for a mean-tinted monochrome of the same structure.</p>
+        </div>
+        <div class="btn-row">
+          <button type="button" id="seedBtn">↻ New seed</button>
+          <button type="button" id="reseedSampleBtn">↻ Re-collect</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><span><span class="no">05</span>&nbsp; Take it away</span></div>
+      <div class="panel-body">
+        <button type="button" class="primary" id="exportBtn">Export GLSL</button>
+        <p id="status" aria-live="polite"></p>
+        <p class="export-note">One self-contained fragment shader: palette, scale, grain and
+          contrast baked in as constants. Paste it into a project and the material
+          scales from a thumbnail to a billboard without going soft.</p>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <span><b>Specimen</b> — materials, extracted</span>
+  <span>By Zabir Hossain · xzabir</span>
+  <span>Open source · no uploads leave this page</span>
+</footer>
+
+<script type="module">
+import { analyseImage, makeGLSL } from "./src/specimen.js";
+
+const $ = (id) => document.getElementById(id);
+const sourceCanvas = $("sourceCanvas");
+const preview = $("preview");
+
+const state = {
+  palette: [],
+  meanColor: null,
+  scale: 4,
+  grain: 0.35,
+  contrast: 0.45,
+  paletteMix: 1,
+  seed: 7,
+};
+const offset = { x: 0, y: 0 };
+let currentSample = "rust";
+let sampleSeed = 1234;
+
+// ---------- built-in specimens, drawn rather than shipped as files ----------
+
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function blotches(ctx, rand, colours, n, rMin, rMax, alpha) {
+  const { width: w, height: h } = ctx.canvas;
+  for (let i = 0; i < n; i++) {
+    const x = rand() * w, y = rand() * h, r = rMin + rand() * (rMax - rMin);
+    const colour = colours[Math.floor(rand() * colours.length)];
+    const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, colour + alpha);
+    grad.addColorStop(1, colour + "00");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function speckle(ctx, rand, colours, n, maxSize) {
+  const { width: w, height: h } = ctx.canvas;
+  for (let i = 0; i < n; i++) {
+    ctx.fillStyle = colours[Math.floor(rand() * colours.length)];
+    ctx.globalAlpha = 0.25 + rand() * 0.75;
+    const s = 0.6 + rand() * maxSize;
+    ctx.fillRect(rand() * w, rand() * h, s, s);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function cracks(ctx, rand, colour, n) {
+  const { width: w, height: h } = ctx.canvas;
+  ctx.strokeStyle = colour;
+  for (let i = 0; i < n; i++) {
+    let x = rand() * w, y = rand() * h;
+    let angle = rand() * Math.PI * 2;
+    ctx.globalAlpha = 0.35 + rand() * 0.5;
+    ctx.lineWidth = 0.6 + rand() * 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    const steps = 14 + Math.floor(rand() * 30);
+    for (let s = 0; s < steps; s++) {
+      angle += (rand() - 0.5) * 0.9;
+      x += Math.cos(angle) * (4 + rand() * 9);
+      y += Math.sin(angle) * (4 + rand() * 9);
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+const SAMPLES = {
+  rust: {
+    name: "Oxidised steel",
+    sub: "SPECIMEN 01 — COLLECTED IN-CODE",
+    draw(ctx, rand) {
+      ctx.fillStyle = "#5d3524";
+      ctx.fillRect(0, 0, 640, 480);
+      blotches(ctx, rand, ["#8a4b28", "#4a2a1c", "#b06a35", "#2e1d16", "#7a3f22"], 130, 30, 170, "cc");
+      blotches(ctx, rand, ["#c97b3f", "#3a2318"], 90, 6, 46, "dd");
+      // rain streaks running down the plate
+      for (let i = 0; i < 26; i++) {
+        const x = rand() * 640;
+        ctx.fillStyle = rand() > 0.5 ? "#3a2318" : "#9c5a30";
+        ctx.globalAlpha = 0.10 + rand() * 0.22;
+        ctx.fillRect(x, rand() * 200, 2 + rand() * 7, 140 + rand() * 340);
+      }
+      ctx.globalAlpha = 1;
+      speckle(ctx, rand, ["#c97b3f", "#2e1d16", "#e0a05c", "#1f130d"], 9000, 2.4);
+      cracks(ctx, rand, "#241610", 7);
+    },
+  },
+  concrete: {
+    name: "Cracked concrete",
+    sub: "SPECIMEN 02 — COLLECTED IN-CODE",
+    draw(ctx, rand) {
+      ctx.fillStyle = "#83827b";
+      ctx.fillRect(0, 0, 640, 480);
+      blotches(ctx, rand, ["#6f6f6a", "#a3a29b", "#5c5c56", "#94938a", "#77766c"], 110, 40, 190, "bb");
+      blotches(ctx, rand, ["#4e4e48", "#b0afa6"], 60, 8, 50, "aa");
+      speckle(ctx, rand, ["#55554f", "#b5b4ab", "#3f3f3a", "#c9c8bf"], 11000, 2.0);
+      cracks(ctx, rand, "#33332f", 12);
+      cracks(ctx, rand, "#a9a89f", 5);
+    },
+  },
+  ink: {
+    name: "Ink bleeding into paper",
+    sub: "SPECIMEN 03 — COLLECTED IN-CODE",
+    draw(ctx, rand) {
+      ctx.fillStyle = "#d8d2c4";
+      ctx.fillRect(0, 0, 640, 480);
+      blotches(ctx, rand, ["#c9c0aa", "#e6e0d0", "#b7ab90"], 60, 40, 160, "aa");
+      // ink pools: a dense core with a feathered, wicking edge
+      for (let i = 0; i < 15; i++) {
+        const x = 60 + rand() * 520, y = 50 + rand() * 380, r = 22 + rand() * 85;
+        for (let ring = 5; ring >= 1; ring--) {
+          ctx.fillStyle = ring > 2 ? "#2c3550" : "#161a28";
+          ctx.globalAlpha = 0.16 + (5 - ring) * 0.17;
+          ctx.beginPath();
+          const wobble = 0.25 + rand() * 0.2;
+          for (let a = 0; a <= Math.PI * 2 + 0.1; a += 0.35) {
+            const rr = r * (ring / 5) * (1 + Math.sin(a * 3 + i) * wobble * rand());
+            const px = x + Math.cos(a) * rr, py = y + Math.sin(a) * rr * 0.82;
+            a === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1;
+      speckle(ctx, rand, ["#2c3550", "#8f8468", "#161a28"], 5000, 1.6);
+    },
+  },
+};
+
+function drawSample(key) {
+  currentSample = key;
+  const ctx = sourceCanvas.getContext("2d");
+  SAMPLES[key].draw(ctx, rng(sampleSeed));
+  $("specimenName").textContent = SAMPLES[key].name;
+  $("specimenSub").textContent = SAMPLES[key].sub;
+  $("sourceTag").textContent = "built-in specimen";
+  document.querySelectorAll("[data-sample]").forEach((b) =>
+    b.classList.toggle("active", b.dataset.sample === key));
+  analyseSource();
+}
+
+// ---------- analysis ----------
+
+function analyseSource() {
+  const small = document.createElement("canvas");
+  small.width = 256;
+  small.height = 192;
+  const ctx = small.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(sourceCanvas, 0, 0, 256, 192);
+  const { data } = ctx.getImageData(0, 0, 256, 192);
+  const result = analyseImage(data, 256, 192);
+
+  state.palette = result.palette;
+  state.meanColor = result.meanColor;
+  // Start the sliders where the photograph says, then let people argue.
+  state.grain = Math.max(0.05, result.grain);
+  state.contrast = Math.max(0.08, result.contrast);
+  syncSliders();
+
+  $("swatches").innerHTML = result.palette.map((c) => `
+    <button type="button" class="swatch" data-hex="${c.hex}" title="Copy ${c.hex}">
+      <span class="chip" style="background:${c.hex}"></span>
+      <span class="hex">${c.hex}</span>
+      <span class="weight">${Math.round(c.weight * 100)}%</span>
+    </button>`).join("");
+  document.querySelectorAll(".swatch").forEach((el) =>
+    el.addEventListener("click", () => copyText(el.dataset.hex, `${el.dataset.hex} copied.`)));
+
+  const pct = (v) => `${Math.round(v * 100)}%`;
+  $("statContrast").textContent = pct(result.contrast);
+  $("statGrain").textContent = pct(result.grain);
+  $("statMean").textContent = pct(result.mean);
+  $("statRough").textContent = pct(result.roughness);
+  $("barContrast").style.width = pct(result.contrast);
+  $("barGrain").style.width = pct(result.grain);
+
+  scheduleShader();
+}
+
+// ---------- preview: WebGL if we can, canvas if we must ----------
+
+const gl = preview.getContext("webgl", { preserveDrawingBuffer: true })
+  || preview.getContext("experimental-webgl", { preserveDrawingBuffer: true });
+const ctx2d = gl ? null : preview.getContext("2d");
+if (!gl) $("previewNote").textContent = "WebGL unavailable here, so this is the slower canvas fallback. The exported shader is unaffected.";
+
+const VERT = `
+  attribute vec2 a_pos;
+  varying vec2 vUv;
+  void main() {
+    vUv = a_pos * 0.5 + 0.5;
+    gl_Position = vec4(a_pos, 0.0, 1.0);
+  }`;
+
+let program = null;
+let uniforms = {};
+
+function compileShader() {
+  if (!gl) { renderFallback(); return; }
+  const make = (type, src) => {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, src);
+    gl.compileShader(shader);
+    return gl.getShaderParameter(shader, gl.COMPILE_STATUS) ? shader : null;
+  };
+  const vert = make(gl.VERTEX_SHADER, VERT);
+  const frag = make(gl.FRAGMENT_SHADER, makeGLSL(state));
+  if (!vert || !frag) return; // keep the last good program on screen
+
+  const next = gl.createProgram();
+  gl.attachShader(next, vert);
+  gl.attachShader(next, frag);
+  gl.linkProgram(next);
+  if (!gl.getProgramParameter(next, gl.LINK_STATUS)) return;
+  if (program) gl.deleteProgram(program);
+  program = next;
+  uniforms = {
+    offset: gl.getUniformLocation(program, "u_offset"),
+    aspect: gl.getUniformLocation(program, "u_aspect"),
+  };
+  render();
+}
+
+function render() {
+  if (!gl) { renderFallback(); return; }
+  if (!program) return;
+  gl.viewport(0, 0, preview.width, preview.height);
+  gl.useProgram(program);
+  const buffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(program, "a_pos");
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  gl.uniform2f(uniforms.offset, offset.x, offset.y);
+  gl.uniform1f(uniforms.aspect, preview.width / preview.height);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.deleteBuffer(buffer);
+}
+
+// Same idea in plain JS, at postage-stamp resolution, scaled up soft.
+function renderFallback() {
+  if (!ctx2d || !state.palette.length) return;
+  const W = 200, H = 150;
+  const img = ctx2d.createImageData(W, H);
+  const stops = [...state.palette].sort(
+    (a, b) => (a.r + a.g + a.b) - (b.r + b.g + b.b));
+  const hash = (x, y) => {
+    const s = Math.sin(x * 127.1 + y * 311.7 + state.seed * 17.3) * 43758.5453;
+    return s - Math.floor(s);
+  };
+  const noise = (x, y) => {
+    const xi = Math.floor(x), yi = Math.floor(y);
+    const xf = x - xi, yf = y - yi;
+    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    return hash(xi, yi) * (1 - u) * (1 - v) + hash(xi + 1, yi) * u * (1 - v)
+      + hash(xi, yi + 1) * (1 - u) * v + hash(xi + 1, yi + 1) * u * v;
+  };
+  const fbm = (x, y) => {
+    let value = 0, amp = 0.5;
+    for (let i = 0; i < 5; i++) { value += amp * noise(x, y); x = x * 2.03 + 11.7; y = y * 2.03 + 11.7; amp *= 0.52; }
+    return value;
+  };
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const u = (x / W * (W / H) + offset.x) * state.scale;
+      const v = ((H - y) / H + offset.y) * state.scale;
+      const warp = fbm(u + state.seed, v + state.seed);
+      let t = fbm(u + 1.9 * warp, v + 1.9 * warp) * 1.05 + warp * 0.2 - 0.12;
+      t = Math.min(1, Math.max(0, (t - 0.5) * (0.55 + state.contrast * 1.7) + 0.5));
+      const pos = t * (stops.length - 1);
+      const i = Math.min(stops.length - 2, Math.floor(pos));
+      const fr = pos - i;
+      const grainAmt = (hash(x * 3.1, y * 3.1) - 0.5) * state.grain * 70;
+      const o = (y * W + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        const key = ["r", "g", "b"][c];
+        const colour = stops[i][key] + (stops[i + 1][key] - stops[i][key]) * fr;
+        const mono = state.meanColor[key] * (0.35 + t * 1.1);
+        img.data[o + c] = mono + (colour - mono) * state.paletteMix + grainAmt;
+      }
+      img.data[o + 3] = 255;
+    }
+  }
+  const tile = document.createElement("canvas");
+  tile.width = W; tile.height = H;
+  tile.getContext("2d").putImageData(img, 0, 0);
+  ctx2d.imageSmoothingEnabled = true;
+  ctx2d.drawImage(tile, 0, 0, preview.width, preview.height);
+}
+
+let shaderQueued = false;
+function scheduleShader() {
+  if (shaderQueued) return;
+  shaderQueued = true;
+  requestAnimationFrame(() => {
+    shaderQueued = false;
+    compileShader();
+    if ($("exportPanel").classList.contains("open")) refreshExport();
+  });
+}
+
+function resizePreview() {
+  const rect = preview.getBoundingClientRect();
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  preview.width = Math.max(2, Math.round(rect.width * dpr));
+  preview.height = Math.max(2, Math.round(rect.height * dpr));
+  render();
+}
+new ResizeObserver(resizePreview).observe(preview);
+
+// ---------- controls ----------
+
+const sliders = { scale: $("scale"), grain: $("grain"), contrast: $("contrast"), mix: $("mix") };
+
+function syncSliders() {
+  sliders.scale.value = state.scale;
+  sliders.grain.value = state.grain;
+  sliders.contrast.value = state.contrast;
+  sliders.mix.value = state.paletteMix;
+  $("scaleOut").textContent = Number(state.scale).toFixed(1);
+  $("grainOut").textContent = `${Math.round(state.grain * 100)}%`;
+  $("contrastOut").textContent = `${Math.round(state.contrast * 100)}%`;
+  $("mixOut").textContent = `${Math.round(state.paletteMix * 100)}%`;
+  $("zoomReadout").textContent = `×${(4 / state.scale).toFixed(1)}`;
+}
+
+sliders.scale.addEventListener("input", () => { state.scale = Number(sliders.scale.value); syncSliders(); scheduleShader(); });
+sliders.grain.addEventListener("input", () => { state.grain = Number(sliders.grain.value); syncSliders(); scheduleShader(); });
+sliders.contrast.addEventListener("input", () => { state.contrast = Number(sliders.contrast.value); syncSliders(); scheduleShader(); });
+sliders.mix.addEventListener("input", () => { state.paletteMix = Number(sliders.mix.value); syncSliders(); scheduleShader(); });
+
+$("seedBtn").addEventListener("click", () => {
+  state.seed = Math.floor(Math.random() * 90) + 1;
+  scheduleShader();
+  setStatus(`Seed ${state.seed}. Same material, different weather.`);
+});
+$("reseedSampleBtn").addEventListener("click", () => {
+  sampleSeed = Math.floor(Math.random() * 100000);
+  drawSample(currentSample);
+  setStatus("Re-collected the specimen.");
+});
+$("resetView").addEventListener("click", () => {
+  offset.x = 0; offset.y = 0; state.scale = 4;
+  syncSliders(); scheduleShader();
+});
+
+// pan + pinch/wheel zoom: the material has no edges, so neither does this
+const pointers = new Map();
+let pinchDistance = 0;
+preview.addEventListener("pointerdown", (e) => {
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  preview.setPointerCapture(e.pointerId);
+});
+preview.addEventListener("pointermove", (e) => {
+  if (!pointers.has(e.pointerId)) return;
+  const prev = pointers.get(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const rect = preview.getBoundingClientRect();
+  if (pointers.size === 1) {
+    offset.x -= ((e.clientX - prev.x) / rect.width) * (rect.width / rect.height);
+    offset.y += (e.clientY - prev.y) / rect.height;
+    render();
+  } else if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    const dist = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinchDistance) setScale(state.scale * (pinchDistance / dist));
+    pinchDistance = dist;
+  }
+});
+const endPointer = (e) => { pointers.delete(e.pointerId); pinchDistance = 0; };
+preview.addEventListener("pointerup", endPointer);
+preview.addEventListener("pointercancel", endPointer);
+preview.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  setScale(state.scale * Math.exp(e.deltaY * 0.0012));
+}, { passive: false });
+
+function setScale(value) {
+  state.scale = Math.min(14, Math.max(0.5, value));
+  syncSliders();
+  scheduleShader();
+}
+
+// ---------- upload ----------
+
+function loadFile(file) {
+  if (!file || !file.type.startsWith("image/")) {
+    setStatus("That file is not an image.");
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    const ctx = sourceCanvas.getContext("2d");
+    const scale = Math.max(640 / img.width, 480 / img.height);
+    const w = img.width * scale, h = img.height * scale;
+    ctx.drawImage(img, (640 - w) / 2, (480 - h) / 2, w, h);
+    URL.revokeObjectURL(url);
+    $("specimenName").textContent = file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
+    $("specimenSub").textContent = "YOUR PHOTOGRAPH — ANALYSED ON THIS PAGE";
+    $("sourceTag").textContent = "your photograph";
+    document.querySelectorAll("[data-sample]").forEach((b) => b.classList.remove("active"));
+    analyseSource();
+    setStatus("Extracted. Now pull the sliders around.");
+  };
+  img.onerror = () => setStatus("Could not read that image.");
+  img.src = url;
+}
+
+$("uploadBtn").addEventListener("click", () => $("fileInput").click());
+$("fileInput").addEventListener("change", (e) => loadFile(e.target.files[0]));
+document.querySelectorAll("[data-sample]").forEach((b) =>
+  b.addEventListener("click", () => drawSample(b.dataset.sample)));
+
+const dropZone = $("dropZone");
+["dragenter", "dragover"].forEach((name) =>
+  dropZone.addEventListener(name, (e) => { e.preventDefault(); dropZone.classList.add("dragging"); }));
+["dragleave", "drop"].forEach((name) =>
+  dropZone.addEventListener(name, (e) => { e.preventDefault(); dropZone.classList.remove("dragging"); }));
+dropZone.addEventListener("drop", (e) => loadFile(e.dataTransfer.files[0]));
+
+// ---------- export ----------
+
+function setStatus(message) { $("status").textContent = message; }
+function refreshExport() { $("glslText").value = makeGLSL(state); }
+
+$("exportBtn").addEventListener("click", () => {
+  refreshExport();
+  const panel = $("exportPanel");
+  panel.classList.add("open");
+  panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  setStatus("Shader ready — palette and parameters baked in.");
+});
+
+async function copyText(text, message) {
+  try {
+    await navigator.clipboard.writeText(text);
+    setStatus(message);
+  } catch {
+    const area = $("glslText");
+    area.value = text;
+    $("exportPanel").classList.add("open");
+    area.select();
+    document.execCommand("copy");
+    setStatus(message);
+  }
+}
+
+$("copyBtn").addEventListener("click", () => {
+  refreshExport();
+  copyText($("glslText").value, "GLSL copied to clipboard.");
+});
+
+function download(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+$("downloadBtn").addEventListener("click", () => {
+  refreshExport();
+  download(new Blob([$("glslText").value], { type: "text/plain" }), "specimen.glsl");
+  setStatus("specimen.glsl downloaded.");
+});
+
+$("pngBtn").addEventListener("click", () => {
+  render();
+  preview.toBlob((blob) => {
+    if (blob) {
+      download(blob, "specimen-tile.png");
+      setStatus("PNG tile downloaded — drop it into Blender as an image texture.");
+    }
+  });
+});
+
+// ---------- go ----------
+
+syncSliders();
+drawSample("rust");
+resizePreview();
+</script>
+</body>
+</html>
